@@ -40,7 +40,8 @@ final class StreamAvatarBridgeTest extends TestCase
             $conn->on('data', static function (string $chunk) use ($conn, $codec, $state, &$buf): void {
                 $buf .= $chunk;
                 foreach ($codec->drain($buf) as $frame) {
-                    $op = (string) ($frame->header['op'] ?? '');
+                    self::assertSame('run', $frame->header['op'] ?? null);
+                    $op = (string) ($frame->header['workload_id'] ?? '');
                     $state->ops[] = $op;
                     $replyPayload = (string) json_encode([
                         'ok' => true,
