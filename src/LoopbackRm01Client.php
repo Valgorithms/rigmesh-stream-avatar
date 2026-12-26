@@ -231,8 +231,9 @@ final class LoopbackRm01Client implements LoopbackRm01ClientInterface
         }
         $wire = $this->codec->encode(new Frame(
             header: [
-                'op' => $entry->workload_id,
+                'op' => 'run',
                 'token' => $this->token,
+                'workload_id' => $entry->workload_id,
             ],
             payload: $entry->payload,
         ));
