@@ -165,7 +165,8 @@ final class LoopbackRm01Client implements LoopbackRm01ClientInterface
 
         $this->connecting = true;
         $connectGen = ++$this->connectionGeneration;
-        $connectHost = str_contains($this->host, ':') ? "[{$this->host}]" : $this->host;
+        $dialHost = $this->host === 'localhost' ? '127.0.0.1' : $this->host;
+        $connectHost = str_contains($dialHost, ':') ? "[{$dialHost}]" : $dialHost;
 
         $this->connector->connect("tcp://{$connectHost}:{$this->port}")->then(
             function (ConnectionInterface $conn) use ($connectGen): void {
@@ -178,6 +179,7 @@ final class LoopbackRm01Client implements LoopbackRm01ClientInterface
                 $this->connecting = false;
                 $this->connection = $conn;
                 $this->buffer = '';
+                self::enableTcpNoDelay($conn);
 
                 $conn->on('data', function (string $chunk) use ($connectGen): void {
                     if ($connectGen !== $this->connectionGeneration) {
@@ -229,15 +231,35 @@ final class LoopbackRm01Client implements LoopbackRm01ClientInterface
         if ($conn === null) {
             return;
         }
-        $wire = $this->codec->encode(new Frame(
-            header: [
-                'op' => 'run',
-                'token' => $this->token,
-                'workload_id' => $entry->workload_id,
-            ],
-            payload: $entry->payload,
-        ));
-        $conn->write($wire);
+        try {
+            $wire = $this->codec->encode(new Frame(
+                header: [
+                    'op' => 'run',
+                    'token' => $this->token,
+                    'workload_id' => $entry->workload_id,
+                    'keep_alive' => true,
+                ],
+                payload: $entry->payload,
+            ));
+            $conn->write($wire);
+        } catch (Throwable $e) {
+            $this->handleConnectionLoss($this->connectionGeneration, 'local worker encode/write error: ' . $e->getMessage());
+        }
+    }
+
+    private static function enableTcpNoDelay(ConnectionInterface $conn): void
+    {
+        if (!function_exists('socket_import_stream') || !defined('TCP_NODELAY')) {
+            return;
+        }
+        $stream = $conn->stream ?? null;
+        if (!is_resource($stream)) {
+            return;
+        }
+        $sock = @socket_import_stream($stream);
+        if ($sock !== false) {
+            @socket_set_option($sock, SOL_TCP, TCP_NODELAY, 1);
+        }
     }
 
     private function handleData(string $chunk): void
